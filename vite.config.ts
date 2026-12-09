@@ -19,5 +19,7 @@ export default defineConfig({
   },
   server: {
     host: true,
+    // Allow HTTPS tunnels used to open the dev server inside Telegram.
+    allowedHosts: [".trycloudflare.com", ".ngrok-free.app", ".ngrok.app"],
   },
 });
