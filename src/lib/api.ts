@@ -79,16 +79,35 @@ export async function apiFetch<T = unknown>(
   return (text ? body : undefined) as T;
 }
 
-/** Convenience helpers. */
-export const api = {
-  get: <T>(path: string, options?: RequestInit) =>
-    apiFetch<T>(path, { ...options, method: "GET" }),
-  post: <T>(path: string, data?: unknown, options?: RequestInit) =>
-    apiFetch<T>(path, { ...options, method: "POST", body: data === undefined ? undefined : JSON.stringify(data) }),
-  put: <T>(path: string, data?: unknown, options?: RequestInit) =>
-    apiFetch<T>(path, { ...options, method: "PUT", body: data === undefined ? undefined : JSON.stringify(data) }),
-  patch: <T>(path: string, data?: unknown, options?: RequestInit) =>
-    apiFetch<T>(path, { ...options, method: "PATCH", body: data === undefined ? undefined : JSON.stringify(data) }),
-  delete: <T>(path: string, options?: RequestInit) =>
-    apiFetch<T>(path, { ...options, method: "DELETE" }),
-};
+/** Envelope every `/call` response is wrapped in. */
+export interface CallResponse<T> {
+  success: boolean;
+  result: T;
+}
+
+/**
+ * Calls a backend action. All actions go through one endpoint:
+ * `POST {VITE_API_URL}/call` with JSON body `{ action, data }`.
+ * `data` is left out of the body when not given (e.g. `callApi("me")`).
+ *
+ * Resolves with the envelope's `result`. Throws `ApiError` on a non-2xx
+ * status, or when the backend answers `success: false` (then `body` holds
+ * the whole response).
+ */
+export async function callApi<T = unknown>(
+  action: string,
+  data?: unknown,
+  options: RequestInit = {}
+): Promise<T> {
+  const body = data === undefined ? { action } : { action, data };
+  const res = await apiFetch<CallResponse<T>>("/call", {
+    ...options,
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+  if (!res || typeof res !== "object" || !res.success) {
+    throw new ApiError(200, res, `API action "${action}" failed`);
+  }
+  return res.result;
+}

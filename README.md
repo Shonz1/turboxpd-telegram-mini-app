@@ -92,11 +92,31 @@ Authorization: tma <initDataRaw>
 The backend checks the signature with the bot token and finds the user from
 `user.id`. The bot token never goes in this app.
 
+All actions go through one endpoint, `POST {VITE_API_URL}/call`, with a JSON
+body naming the action and its data:
+
+```json
+{ "action": "me" }
+{ "action": "someAction", "data": { "...": "..." } }
+```
+
+Responses come wrapped in an envelope:
+
+```json
+{ "success": true, "result": { "...": "..." } }
+```
+
+`callApi<T>(action, data?)` builds the request (`data` is left out when not
+given) and resolves with `result`. It throws `ApiError` on a non-2xx status or
+when `success` is `false`. Typed wrappers per action live next to it, e.g.
+`getMe()` in `src/lib/me.ts` and `getVehicleList()` in `src/lib/vehicles.ts`.
+
 ```ts
-import { api, ApiError } from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import { getMe } from "@/lib/me";
 
 try {
-  const units = await api.get<Unit[]>("/units");
+  const me = await getMe(); // { telegramUser, chatId, companyId, person }
 } catch (err) {
   if (err instanceof ApiError && err.isForbidden) {
     // valid Telegram user, but not allowed by the backend

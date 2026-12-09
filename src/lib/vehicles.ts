@@ -1,0 +1,129 @@
+import { callApi } from "@/lib/api";
+
+/** ISO 8601 date-time string, e.g. "2026-05-21T00:00:00.000Z". */
+type IsoDateTime = string;
+
+/** Where a vehicle is. */
+export interface VehicleLocation {
+  uid: string;
+  /** Human-readable address, e.g. "Chicago, IL 60666, USA". */
+  formattedAddress: string;
+  lat: number;
+  lng: number;
+}
+
+/** A person linked to a vehicle. */
+export interface VehicleContact {
+  _id: string;
+  uid: string;
+  companyId: string;
+  /** `uid` of the vehicle. */
+  vehicleId: string;
+  /** `uid` of the person (matches `Me["person"]["uid"]`). */
+  personId: string;
+  isMain: boolean;
+  /** Role flags as a number (e.g. 3). */
+  roles: number;
+  createdAt: IsoDateTime;
+  createdBy: string;
+  updatedAt: IsoDateTime | null;
+  updatedBy: string | null;
+}
+
+/** A vehicle as returned by the `vehicle-list` action. */
+export interface Vehicle {
+  _id: string;
+  uid: string;
+  companyId: string;
+  unit: string;
+  typeId: string;
+  /** May be an empty string. */
+  vinNumber: string;
+  plateNumber: string;
+  onHoldTill: IsoDateTime | null;
+  isActive: boolean;
+  isInService: boolean;
+  hasTurboLogo: boolean;
+  hasMmmLogo: boolean;
+  registrationExpiresAt: IsoDateTime | null;
+  coiExpiresAt: IsoDateTime | null;
+  isTeam: boolean;
+  comments: string | null;
+  notes: string | null;
+  /** May be an empty string. */
+  companyName: string;
+  length: number;
+  width: number;
+  height: number;
+  doorWidth: number;
+  doorHeight: number;
+  capacity: number;
+  locationId: string | null;
+  /** When the vehicle is available again (shown as "Available from"). */
+  onRouteTill: IsoDateTime | null;
+  createdAt: IsoDateTime;
+  createdBy: string;
+  updatedAt: IsoDateTime | null;
+  updatedBy: string | null;
+  deletedAt: IsoDateTime | null;
+  deletedBy: string | null;
+  contacts: VehicleContact[];
+  /** The location `locationId` points to; null/absent when there is none. */
+  location?: VehicleLocation | null;
+}
+
+/** Vehicles of the current user: `POST /call` with `{ "action": "vehicle-list" }`. */
+export function getVehicleList(options?: RequestInit): Promise<Vehicle[]> {
+  return callApi<Vehicle[]>("vehicle-list", undefined, options);
+}
+
+/** The vehicle currently set as active for this chat. */
+export interface ActiveVehicle {
+  _id: string;
+  id: string;
+  chatId: string;
+  companyId: string;
+  /** `uid` of the active vehicle. */
+  vehicleId: string;
+  createdAt: IsoDateTime;
+  updatedAt: IsoDateTime | null;
+  /** The vehicle itself (comes without `contacts`). */
+  vehicle?: Omit<Vehicle, "contacts">;
+}
+
+/**
+ * Active vehicle for this chat: `POST /call` with `{ "action": "active-vehicle-find" }`.
+ * Resolves with null when none is set.
+ */
+export async function findActiveVehicle(options?: RequestInit): Promise<ActiveVehicle | null> {
+  return (await callApi<ActiveVehicle | null>("active-vehicle-find", undefined, options)) ?? null;
+}
+
+/** Sets the active vehicle for this chat. `vehicleId` is the vehicle's `uid`. */
+export function setActiveVehicle(vehicleId: string): Promise<unknown> {
+  return callApi("active-vehicle-set", { vehicleId });
+}
+
+/**
+ * Records where a vehicle is and, optionally, when it is available:
+ * `{ "action": "vehicle-track", "data": { vehicleId, locationId, availableFrom? } }`.
+ * `vehicleId` is the vehicle's `uid`, `locationId` a location's `uid`,
+ * `availableFrom` an ISO date-time (left out when not given).
+ */
+export function trackVehicle(
+  vehicleId: string,
+  locationId: string,
+  availableFrom?: IsoDateTime
+): Promise<unknown> {
+  return callApi("vehicle-track", { vehicleId, locationId, availableFrom });
+}
+
+/** Puts a vehicle back in service. `vehicleId` is the vehicle's `uid`. */
+export function startVehicleService(vehicleId: string): Promise<unknown> {
+  return callApi("vehicle-service-start", { vehicleId });
+}
+
+/** Takes a vehicle out of service. `vehicleId` is the vehicle's `uid`. */
+export function stopVehicleService(vehicleId: string): Promise<unknown> {
+  return callApi("vehicle-service-stop", { vehicleId });
+}
