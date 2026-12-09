@@ -63,6 +63,8 @@ src/
 │   ├── Layout.tsx            # viewport-sized shell + bottom nav
 │   ├── BottomNav.tsx         # Home / Profile / Settings tabs
 │   └── ui/                   # shadcn/ui primitives
+├── lib/
+│   └── api.ts                # backend fetch client (sends Telegram init data)
 └── pages/
     ├── HomePage.tsx
     ├── ProfilePage.tsx       # reads initData.user
@@ -76,6 +78,51 @@ The project is configured for the shadcn CLI (`components.json`):
 ```bash
 npx shadcn@latest add dialog
 ```
+
+## Calling the backend API
+
+Requests go through `src/lib/api.ts`. Every request sends the Telegram init
+data that Telegram signed with the bot token:
+
+```
+Authorization: tma <initDataRaw>
+```
+
+The backend checks the signature with the bot token and finds the user from
+`user.id`. The bot token never goes in this app.
+
+```ts
+import { api, ApiError } from "@/lib/api";
+
+try {
+  const units = await api.get<Unit[]>("/units");
+} catch (err) {
+  if (err instanceof ApiError && err.isForbidden) {
+    // valid Telegram user, but not allowed by the backend
+  }
+}
+```
+
+### Configuration
+
+| Variable             | Where                                                                   |
+| -------------------- | ----------------------------------------------------------------------- |
+| `VITE_API_URL`       | `.env.local` for dev; GitHub repo **Settings → Variables → Actions** for deploy |
+| `VITE_DEV_INIT_DATA` | `.env.local` only (optional, see below)                                 |
+
+Copy `.env.example` to `.env.local` to start.
+
+The backend must allow CORS from the Mini App origin (e.g.
+`https://<user>.github.io`) and the `Authorization` header.
+
+### Calling the real backend from `npm run dev`
+
+The mock environment uses a fake `hash`, so the backend rejects it with `401`.
+To develop against the real backend in a browser, open the Mini App in
+[Telegram Web](https://web.telegram.org), inspect the Mini App `<iframe>`, copy
+the `tgWebAppData=` value from its `src` hash (up to the next `&tgWebApp…`),
+URL-decode it once, and paste it into `.env.local` as `VITE_DEV_INIT_DATA`.
+It stops working once it is older than the backend's `auth_date` limit.
 
 ## Deploying
 

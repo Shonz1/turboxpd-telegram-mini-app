@@ -36,27 +36,31 @@ export function setupMockEnv(): void {
     text_color: "#f5f5f5",
   };
 
-  const initDataRaw = new URLSearchParams([
-    [
-      "user",
-      JSON.stringify({
-        id: 99281932,
-        first_name: "Turbo",
-        last_name: "Tester",
-        username: "turbo_tester",
-        language_code: "en",
-        is_premium: true,
-        allows_write_to_pm: true,
-        photo_url: "",
-      }),
-    ],
-    ["hash", "mock-hash"],
-    ["signature", "mock-signature"],
-    ["auth_date", Math.floor(Date.now() / 1000).toString()],
-    ["start_param", "debug"],
-    ["chat_type", "sender"],
-    ["chat_instance", "-1234567890123456789"],
-  ]).toString();
+  // A real, Telegram-signed init data string (from .env.local) lets the dev
+  // build talk to the backend; the fake one below fails its signature check.
+  const initDataRaw =
+    import.meta.env.VITE_DEV_INIT_DATA ||
+    new URLSearchParams([
+      [
+        "user",
+        JSON.stringify({
+          id: 99281932,
+          first_name: "Turbo",
+          last_name: "Tester",
+          username: "turbo_tester",
+          language_code: "en",
+          is_premium: true,
+          allows_write_to_pm: true,
+          photo_url: "",
+        }),
+      ],
+      ["hash", "mock-hash"],
+      ["signature", "mock-signature"],
+      ["auth_date", Math.floor(Date.now() / 1000).toString()],
+      ["start_param", "debug"],
+      ["chat_type", "sender"],
+      ["chat_instance", "-1234567890123456789"],
+    ]).toString();
 
   mockTelegramEnv({
     launchParams: {
