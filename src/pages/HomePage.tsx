@@ -67,6 +67,18 @@ function formatDate(dateStr: string) {
   });
 }
 
+/** "Available from" in local time; the year is shown only when it isn't the current one. */
+function formatAvailableAt(iso: string) {
+  const date = new Date(iso);
+  return date.toLocaleString('en-US', {
+    ...(date.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }),
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 function isExpired(dateStr: string | null) {
   return dateStr != null && dateStr < new Date().toISOString().slice(0, 10);
 }
@@ -227,12 +239,7 @@ function VehicleCard({
               {t('home.availableFrom')}
             </span>
             <span>
-              {new Date(vehicle.availableAt).toLocaleString('en-US', {
-                month: 'short',
-                day: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
+              {formatAvailableAt(vehicle.availableAt)}
             </span>
           </div>
         )}
@@ -375,10 +382,18 @@ export function HomePage() {
   async function handleUpdateInfoConfirm(info: VehicleInfo) {
     const id = updateInfoVehicleId;
     if (!id) return;
-    await trackVehicle(id, info.place.uid, info.availableAt);
+    // The backend puts the vehicle in service on track; reflect what it returns.
+    const result = await trackVehicle(id, info.place.uid, info.availableAt);
     setVehicles(prev =>
       prev.map(v =>
-        v.id === id ? { ...v, location: info.location, availableAt: info.availableAt ?? v.availableAt } : v,
+        v.id === id
+          ? {
+              ...v,
+              serviceStatus: result?.isInService ?? v.serviceStatus,
+              location: result?.location?.formattedAddress || info.location,
+              availableAt: result?.availableFrom ?? info.availableAt ?? v.availableAt,
+            }
+          : v,
       ),
     );
   }

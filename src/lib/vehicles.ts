@@ -104,18 +104,29 @@ export function setActiveVehicle(vehicleId: string): Promise<unknown> {
   return callApi("active-vehicle-set", { vehicleId });
 }
 
+/** What `vehicle-track` returns: the vehicle's state after tracking. */
+export interface TrackVehicleResult {
+  /** `uid` of the vehicle. */
+  vehicleId: string;
+  /** Tracking always puts the vehicle in service. */
+  isInService: true;
+  availableFrom: IsoDateTime;
+  location: VehicleLocation;
+}
+
 /**
  * Records where a vehicle is and, optionally, when it is available:
  * `{ "action": "vehicle-track", "data": { vehicleId, locationId, availableFrom? } }`.
  * `vehicleId` is the vehicle's `uid`, `locationId` a location's `uid`,
  * `availableFrom` an ISO date-time (left out when not given).
+ * The backend also puts the vehicle in service.
  */
 export function trackVehicle(
   vehicleId: string,
   locationId: string,
   availableFrom?: IsoDateTime
-): Promise<unknown> {
-  return callApi("vehicle-track", { vehicleId, locationId, availableFrom });
+): Promise<TrackVehicleResult> {
+  return callApi<TrackVehicleResult>("vehicle-track", { vehicleId, locationId, availableFrom });
 }
 
 /** Puts a vehicle back in service. `vehicleId` is the vehicle's `uid`. */
