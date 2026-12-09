@@ -8,6 +8,7 @@ import { initData } from "@telegram-apps/sdk-react";
 import { setupMockEnv } from "@/telegram/mockEnv";
 import { init } from "@/telegram/init";
 import { initI18n } from "@/i18n";
+import { getMe } from "@/lib/me";
 
 import App from "@/App";
 import "@/index.css";
@@ -29,6 +30,12 @@ try {
 }
 
 initI18n(initData.user()?.language_code);
+
+// Fetch the current user from the backend once on launch. Runs outside React
+// so StrictMode's double-mount doesn't fire it twice.
+getMe()
+  .then((me) => console.log("[api] me", me))
+  .catch((err) => console.error("[api] me failed", err));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

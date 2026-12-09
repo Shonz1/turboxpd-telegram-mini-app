@@ -1,59 +1,74 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { initData, useSignal } from '@telegram-apps/sdk-react';
 import { useTranslation } from 'react-i18next';
-import { Car, CheckCircle2, Circle, Info, MapPin, CalendarClock, Pencil, PencilOff, Search, StopCircle, X, Check } from 'lucide-react';
+import { Car, CheckCircle2, Circle, Info, MapPin, CalendarClock, Pencil, PencilOff, Search, StopCircle, PlayCircle, X, Check, Loader2, RefreshCw } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { UpdateInfoModal, type VehicleInfo } from '@/components/UpdateInfoModal';
+import {
+  findActiveVehicle,
+  getVehicleList,
+  setActiveVehicle,
+  startVehicleService,
+  trackVehicle,
+  stopVehicleService,
+  type Vehicle as ApiVehicle,
+} from '@/lib/vehicles';
 
 interface Vehicle {
+  /** Backend `uid`. */
   id: string;
   unit: string;
   plateNumber: string;
   vin: string;
-  registrationEndDate: string;
-  coiEndDate: string;
+  /** Calendar date "YYYY-MM-DD", or null when the backend has none. */
+  registrationEndDate: string | null;
+  coiEndDate: string | null;
   serviceStatus: boolean;
+  /** Address from the backend; the Track modal can change it locally. */
   location?: string;
+  /** Backend `onRouteTill` (ISO date-time); the Track modal can change it locally. */
   availableAt?: string;
 }
 
-const MOCK_VEHICLES: Vehicle[] = [
-  {
-    id: '1',
-    unit: 'Unit 101',
-    plateNumber: 'ABC-1234',
-    vin: '1HGCM82633A123456',
-    registrationEndDate: '2025-03-15',
-    coiEndDate: '2025-06-30',
-    serviceStatus: true,
-    location: '123 Main St, Springfield',
-    availableAt: '2026-07-01T08:00',
-  },
-  {
-    id: '2',
-    unit: 'Unit 205',
-    plateNumber: 'XYZ-5678',
-    vin: '2T1BURHE0JC043821',
-    registrationEndDate: '2024-11-01',
-    coiEndDate: '2025-01-15',
-    serviceStatus: false,
-  },
-];
+/** "2026-05-21T00:00:00.000Z" → "2026-05-21". */
+function toDateOnly(iso: string | null): string | null {
+  return iso ? iso.slice(0, 10) : null;
+}
+
+function toCardVehicle(v: ApiVehicle): Vehicle {
+  return {
+    id: v.uid,
+    unit: v.unit,
+    plateNumber: v.plateNumber,
+    vin: v.vinNumber,
+    registrationEndDate: toDateOnly(v.registrationExpiresAt),
+    coiEndDate: toDateOnly(v.coiExpiresAt),
+    serviceStatus: v.isInService,
+    location: v.location?.formattedAddress || undefined,
+    availableAt: v.onRouteTill ?? undefined,
+  };
+}
+
+// Dates are calendar days ("YYYY-MM-DD", parsed as UTC midnight), so format
+// and compare them in UTC; local time would shift them a day west of UTC.
+/** Edit mode (pencil in the Vehicles header) is hidden for now; set to true to bring it back. */
+const SHOW_EDIT_MODE = false;
 
 function formatDate(dateStr: string) {
   return new Date(dateStr).toLocaleDateString('en-US', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
+    timeZone: 'UTC',
   });
 }
 
-function isExpired(dateStr: string) {
-  return new Date(dateStr) < new Date();
+function isExpired(dateStr: string | null) {
+  return dateStr != null && dateStr < new Date().toISOString().slice(0, 10);
 }
 
 function InlineDateField({
@@ -62,7 +77,7 @@ function InlineDateField({
   editMode,
   onChange,
 }: {
-  value: string;
+  value: string | null;
   expired: boolean;
   editMode: boolean;
   onChange: (v: string) => void;
@@ -75,7 +90,7 @@ function InlineDateField({
         // eslint-disable-next-line jsx-a11y/no-autofocus
         autoFocus
         type="date"
-        defaultValue={value}
+        defaultValue={value ?? undefined}
         min={new Date().toISOString().split('T')[0]}
         onBlur={e => {
           if (e.target.value) onChange(e.target.value);
@@ -100,7 +115,7 @@ function InlineDateField({
         .filter(Boolean)
         .join(' ')}
     >
-      {formatDate(value)}
+      {value ? formatDate(value) : '—'}
     </span>
   );
 }
@@ -110,16 +125,24 @@ function VehicleCard({
   isActive,
   editMode,
   onActivate,
+  activatePending,
+  activateFailed,
   onUpdateInfo,
-  onStopService,
+  onToggleService,
+  servicePending,
+  serviceFailed,
   onUpdateDate,
 }: {
   vehicle: Vehicle;
   isActive: boolean;
   editMode: boolean;
   onActivate: () => void;
+  activatePending: boolean;
+  activateFailed: boolean;
   onUpdateInfo: () => void;
-  onStopService: () => void;
+  onToggleService: () => void;
+  servicePending: boolean;
+  serviceFailed: boolean;
   onUpdateDate: (id: string, field: 'registrationEndDate' | 'coiEndDate', value: string) => void;
 }) {
   const { t } = useTranslation();
@@ -141,10 +164,11 @@ function VehicleCard({
               size="sm"
               variant="ghost"
               className="h-6 w-6 p-0 text-muted-foreground hover:text-primary cursor-pointer"
+              disabled={activatePending}
               onClick={onActivate}
               title={t('home.setActive')}
             >
-              <Circle className="size-3" />
+              {activatePending ? <Loader2 className="size-3 animate-spin" /> : <Circle className="size-3" />}
             </Button>
           )}
         </div>
@@ -154,7 +178,7 @@ function VehicleCard({
       <div className="text-muted-foreground grid grid-cols-1 gap-1 pl-6 text-xs">
         <div className="flex justify-between">
           <span>{t('home.vin')}</span>
-          <span className="font-mono">{vehicle.vin}</span>
+          <span className="font-mono">{vehicle.vin || '—'}</span>
         </div>
 
         <div className="flex justify-between items-center">
@@ -196,7 +220,7 @@ function VehicleCard({
           </div>
         )}
 
-        {vehicle.availableAt && (
+        {vehicle.availableAt && new Date(vehicle.availableAt) > new Date() && (
           <div className="flex justify-between gap-2">
             <span className="flex items-center gap-1 shrink-0">
               <CalendarClock className="size-3" />
@@ -221,16 +245,32 @@ function VehicleCard({
             <Info className="size-3" />
             {t('home.track')}
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 text-xs gap-1.5 cursor-pointer border-red-500 text-red-500"
-            onClick={onStopService}
-          >
-            <StopCircle className="size-3" />
-            {t('home.stopService')}
-          </Button>
+          {vehicle.serviceStatus ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs gap-1.5 cursor-pointer border-red-500 text-red-500"
+              disabled={servicePending}
+              onClick={onToggleService}
+            >
+              {servicePending ? <Loader2 className="size-3 animate-spin" /> : <StopCircle className="size-3" />}
+              {t('home.stopService')}
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs gap-1.5 cursor-pointer border-green-600 text-green-600 dark:border-green-400 dark:text-green-400"
+              disabled={servicePending}
+              onClick={onToggleService}
+            >
+              {servicePending ? <Loader2 className="size-3 animate-spin" /> : <PlayCircle className="size-3" />}
+              {t('home.startService')}
+            </Button>
+          )}
         </div>
+        {serviceFailed && <p className="text-destructive mt-2 text-xs">{t('home.serviceChangeFailed')}</p>}
+        {activateFailed && <p className="text-destructive mt-2 text-xs">{t('home.setActiveFailed')}</p>}
       </div>
     </div>
   );
@@ -239,25 +279,108 @@ function VehicleCard({
 export function HomePage() {
   const { t } = useTranslation();
   useSignal(initData.user);
-  const [activeVehicleId, setActiveVehicleId] = useState<string | null>(MOCK_VEHICLES[0]?.id ?? null);
-  const [vehicles, setVehicles] = useState(MOCK_VEHICLES);
+  const [activeVehicleId, setActiveVehicleId] = useState<string | null>(null);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  /** True once the list has loaded at least once; later reloads keep it on screen. */
+  const [loaded, setLoaded] = useState(false);
   const [search, setSearch] = useState('');
   const [editMode, setEditMode] = useState(false);
   const [updateInfoVehicleId, setUpdateInfoVehicleId] = useState<string | null>(null);
+  const [servicePendingIds, setServicePendingIds] = useState<ReadonlySet<string>>(new Set());
+  const [serviceFailedId, setServiceFailedId] = useState<string | null>(null);
+  const [activatePendingId, setActivatePendingId] = useState<string | null>(null);
+  const [activateFailedId, setActivateFailedId] = useState<string | null>(null);
+
+  function handleActivate(id: string) {
+    setActivatePendingId(id);
+    setActivateFailedId(null);
+    setActiveVehicle(id)
+      .then(() => setActiveVehicleId(id))
+      .catch(err => {
+        console.error('[api] active-vehicle-set failed', err);
+        setActivateFailedId(id);
+      })
+      .finally(() => setActivatePendingId(prev => (prev === id ? null : prev)));
+  }
+
+  function handleToggleService(vehicle: Vehicle) {
+    const { id } = vehicle;
+    const start = !vehicle.serviceStatus;
+    setServicePendingIds(prev => new Set(prev).add(id));
+    setServiceFailedId(prev => (prev === id ? null : prev));
+    (start ? startVehicleService : stopVehicleService)(id)
+      .then(() => {
+        setVehicles(prev => prev.map(v => (v.id === id ? { ...v, serviceStatus: start } : v)));
+      })
+      .catch(err => {
+        console.error(`[api] vehicle-service-${start ? 'start' : 'stop'} failed`, err);
+        setServiceFailedId(id);
+      })
+      .finally(() => {
+        setServicePendingIds(prev => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      });
+  }
+
+  const loadVehicles = useCallback((signal?: AbortSignal) => {
+    setLoading(true);
+    setLoadError(false);
+    // If active-vehicle-find fails, still show the list and keep the current selection.
+    const active = findActiveVehicle({ signal }).catch(err => {
+      if (!signal?.aborted) console.error('[api] active-vehicle-find failed', err);
+      return undefined;
+    });
+    Promise.all([getVehicleList({ signal }), active])
+      .then(([list, activeVehicle]) => {
+        if (signal?.aborted) return;
+        setVehicles(list.map(toCardVehicle));
+        setLoaded(true);
+        if (activeVehicle !== undefined) setActiveVehicleId(activeVehicle?.vehicleId ?? null);
+      })
+      .catch(err => {
+        if (signal?.aborted) return;
+        console.error('[api] vehicle-list failed', err);
+        setLoadError(true);
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadVehicles(controller.signal);
+    return () => controller.abort();
+  }, [loadVehicles]);
 
   const query = search.trim().toLowerCase();
-  const filteredVehicles = query
+  const matchingVehicles = query
     ? vehicles.filter(
         v => v.unit.toLowerCase().includes(query) || v.plateNumber.toLowerCase().includes(query) || v.vin.toLowerCase().includes(query),
       )
     : vehicles;
+  // Active vehicle always on top; the rest keep their order.
+  const filteredVehicles = [
+    ...matchingVehicles.filter(v => v.id === activeVehicleId),
+    ...matchingVehicles.filter(v => v.id !== activeVehicleId),
+  ];
 
   const updateInfoVehicle = updateInfoVehicleId ? vehicles.find(v => v.id === updateInfoVehicleId) : null;
 
-  function handleUpdateInfoConfirm(info: VehicleInfo) {
-    if (!updateInfoVehicleId) return;
-    setVehicles(prev => prev.map(v => (v.id === updateInfoVehicleId ? { ...v, ...info } : v)));
-    setUpdateInfoVehicleId(null);
+  async function handleUpdateInfoConfirm(info: VehicleInfo) {
+    const id = updateInfoVehicleId;
+    if (!id) return;
+    await trackVehicle(id, info.place.uid, info.availableAt);
+    setVehicles(prev =>
+      prev.map(v =>
+        v.id === id ? { ...v, location: info.location, availableAt: info.availableAt ?? v.availableAt } : v,
+      ),
+    );
   }
 
   function handleUpdateDate(id: string, field: 'registrationEndDate' | 'coiEndDate', value: string) {
@@ -273,15 +396,30 @@ export function HomePage() {
               <Car className="size-4" />
               {t('home.vehicles')}
             </div>
-            <Button
-              size="sm"
-              variant={editMode ? 'default' : 'ghost'}
-              className="h-7 w-7 p-0 cursor-pointer"
-              onClick={() => setEditMode(v => !v)}
-              title={editMode ? t('home.exitEditMode') : t('home.enterEditMode')}
-            >
-              {editMode ? <PencilOff className="size-3.5" /> : <Pencil className="size-3.5" />}
-            </Button>
+            <div className="flex items-center gap-1">
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 w-7 p-0 cursor-pointer"
+                disabled={loading}
+                onClick={() => loadVehicles()}
+                title={t('home.refresh')}
+                aria-label={t('home.refresh')}
+              >
+                <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
+              </Button>
+              {SHOW_EDIT_MODE && (
+                <Button
+                  size="sm"
+                  variant={editMode ? 'default' : 'ghost'}
+                  className="h-7 w-7 p-0 cursor-pointer"
+                  onClick={() => setEditMode(v => !v)}
+                  title={editMode ? t('home.exitEditMode') : t('home.enterEditMode')}
+                >
+                  {editMode ? <PencilOff className="size-3.5" /> : <Pencil className="size-3.5" />}
+                </Button>
+              )}
+            </div>
           </CardTitle>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
@@ -303,7 +441,22 @@ export function HomePage() {
           </div>
         </CardHeader>
         <CardContent>
-          {filteredVehicles.length === 0 ? (
+          {loaded && loadError && (
+            <p className="text-destructive mb-2 text-xs">{t('home.loadVehiclesFailed')}</p>
+          )}
+          {!loaded && loading ? (
+            <p className="text-muted-foreground flex items-center gap-2 text-sm">
+              <Loader2 className="size-4 animate-spin" />
+              {t('home.loadingVehicles')}
+            </p>
+          ) : !loaded && loadError ? (
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-destructive text-sm">{t('home.loadVehiclesFailed')}</p>
+              <Button size="sm" variant="outline" className="h-8 text-xs cursor-pointer" onClick={() => loadVehicles()}>
+                {t('home.retry')}
+              </Button>
+            </div>
+          ) : filteredVehicles.length === 0 ? (
             <p className="text-muted-foreground text-sm">{search ? t('home.noVehiclesFound') : t('home.noVehicles')}</p>
           ) : (
             filteredVehicles.map((vehicle, index) => (
@@ -313,9 +466,13 @@ export function HomePage() {
                   vehicle={vehicle}
                   isActive={activeVehicleId === vehicle.id}
                   editMode={editMode}
-                  onActivate={() => setActiveVehicleId(vehicle.id)}
+                  onActivate={() => handleActivate(vehicle.id)}
+                  activatePending={activatePendingId === vehicle.id}
+                  activateFailed={activateFailedId === vehicle.id}
                   onUpdateInfo={() => setUpdateInfoVehicleId(vehicle.id)}
-                  onStopService={() => console.log('Stop service', vehicle.id)}
+                  onToggleService={() => handleToggleService(vehicle)}
+                  servicePending={servicePendingIds.has(vehicle.id)}
+                  serviceFailed={serviceFailedId === vehicle.id}
                   onUpdateDate={handleUpdateDate}
                 />
               </div>
