@@ -29,7 +29,16 @@ export interface Me {
   person: Person;
 }
 
-/** Current user: `POST /call` with `{ "action": "me" }`. */
+let mePromise: Promise<Me> | undefined;
+
+/**
+ * Current user: `POST /call` with `{ "action": "me" }`.
+ * Fetched once and shared by every caller; a failed request is retried on the next call.
+ */
 export function getMe(): Promise<Me> {
-  return callApi<Me>("me");
+  mePromise ??= callApi<Me>("me").catch((err) => {
+    mePromise = undefined;
+    throw err;
+  });
+  return mePromise;
 }

@@ -14,6 +14,7 @@ const en = {
     coiEnds: "COI Ends",
     location: "Location",
     availableFrom: "Available From",
+    driver: "Driver",
     quickActions: "Quick Actions",
     renewRegistration: "Renew Registration",
     renewCoi: "Renew COI",

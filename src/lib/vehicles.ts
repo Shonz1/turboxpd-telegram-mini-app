@@ -12,22 +12,42 @@ export interface VehicleLocation {
   lng: number;
 }
 
+/** Contact roles, as bit flags in `VehicleContact.roles`. */
+export enum VehicleContactRole {
+  Driver = 1,
+  Owner = 2,
+}
+
+/**
+ * Role names the backend sends in `VehicleContact.roleNames`.
+ * "dispatcher" has no known bit in VehicleContactRole yet, so check it by name.
+ */
+export type VehicleContactRoleName = "driver" | "owner" | "dispatcher";
+
 /** A person linked to a vehicle. */
 export interface VehicleContact {
-  _id: string;
   uid: string;
-  companyId: string;
-  /** `uid` of the vehicle. */
-  vehicleId: string;
   /** `uid` of the person (matches `Me["person"]["uid"]`). */
   personId: string;
   isMain: boolean;
-  /** Role flags as a number (e.g. 3). */
+  /** Bitmask of VehicleContactRole. */
   roles: number;
-  createdAt: IsoDateTime;
-  createdBy: string;
-  updatedAt: IsoDateTime | null;
-  updatedBy: string | null;
+  roleNames: VehicleContactRoleName[];
+  person: {
+    uid: string;
+    name: string;
+    phone: string | null;
+  };
+}
+
+/** True when the contact has the given role bit. */
+export function hasContactRole(contact: VehicleContact, role: VehicleContactRole): boolean {
+  return (contact.roles & role) !== 0;
+}
+
+/** True when the contact's `roleNames` include any of `names`. */
+export function hasContactRoleName(contact: VehicleContact, ...names: VehicleContactRoleName[]): boolean {
+  return contact.roleNames.some((name) => names.includes(name));
 }
 
 /** A vehicle as returned by the `vehicle-list` action. */
