@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { initData, useSignal } from '@telegram-apps/sdk-react';
 import { useTranslation } from 'react-i18next';
-import { Car, CheckCircle2, Circle, Info, MapPin, CalendarClock, Pencil, PencilOff, Search, StopCircle, PlayCircle, X, Check, Loader2, RefreshCw, Phone } from 'lucide-react';
+import { Car, CheckCircle2, Circle, Info, MapPin, CalendarClock, Pencil, PencilOff, Search, StopCircle, PlayCircle, X, Check, Loader2, RefreshCw, User } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { UpdateInfoModal, type VehicleInfo } from '@/components/UpdateInfoModal';
 import { callLinkProps } from '@/telegram/callLink';
+import { getMe } from '@/lib/me';
 import {
   findActiveVehicle,
   getVehicleList,
@@ -17,6 +18,7 @@ import {
   trackVehicle,
   stopVehicleService,
   hasContactRole,
+  hasContactRoleName,
   VehicleContactRole,
   type Vehicle as ApiVehicle,
 } from '@/lib/vehicles';
@@ -25,6 +27,7 @@ interface Driver {
   /** Contact `uid`. */
   id: string;
   name: string;
+  /** Null when there is none, or when the current user may not see it. */
   phone: string | null;
 }
 
@@ -44,6 +47,8 @@ interface Vehicle {
   availableAt?: string;
   /** Contacts with the driver role, main contact first. */
   drivers: Driver[];
+  /** Whether the current user may see driver phones (owner or dispatcher of this vehicle). */
+  showDriverPhones: boolean;
 }
 
 /** "2026-05-21T00:00:00.000Z" → "2026-05-21". */
@@ -51,7 +56,19 @@ function toDateOnly(iso: string | null): string | null {
   return iso ? iso.slice(0, 10) : null;
 }
 
-function toCardVehicle(v: ApiVehicle): Vehicle {
+/**
+ * Driver phones are shown only to the vehicle's owner or dispatcher.
+ * `myPersonId` is the current user's person `uid` (null when unknown).
+ */
+function canSeeDriverPhones(v: ApiVehicle, myPersonId: string | null): boolean {
+  if (!myPersonId) return false;
+  return (v.contacts ?? []).some(
+    c => c.personId === myPersonId && (hasContactRole(c, VehicleContactRole.Owner) || hasContactRoleName(c, 'owner', 'dispatcher')),
+  );
+}
+
+function toCardVehicle(v: ApiVehicle, myPersonId: string | null): Vehicle {
+  const showPhones = canSeeDriverPhones(v, myPersonId);
   return {
     id: v.uid,
     unit: v.unit,
@@ -62,10 +79,11 @@ function toCardVehicle(v: ApiVehicle): Vehicle {
     serviceStatus: v.isInService,
     location: v.location?.formattedAddress || undefined,
     availableAt: v.onRouteTill ?? undefined,
+    showDriverPhones: showPhones,
     drivers: (v.contacts ?? [])
       .filter(c => hasContactRole(c, VehicleContactRole.Driver))
       .sort((a, b) => Number(b.isMain) - Number(a.isMain))
-      .map(c => ({ id: c.uid, name: c.person.name, phone: c.person.phone })),
+      .map(c => ({ id: c.uid, name: c.person.name, phone: showPhones ? c.person.phone : null })),
   };
 }
 
@@ -263,16 +281,17 @@ function VehicleCard({
         {vehicle.drivers.map(driver => (
           <div key={driver.id} className="flex justify-between gap-2">
             <span className="flex items-center gap-1 min-w-0" title={t('home.driver')}>
-              <Phone className="size-3 shrink-0" />
+              <User className="size-3 shrink-0" />
               <span className="truncate">{driver.name}</span>
             </span>
-            {driver.phone ? (
-              <a {...callLinkProps(driver.phone)} className="text-primary shrink-0 whitespace-nowrap">
-                {driver.phone}
-              </a>
-            ) : (
-              <span>—</span>
-            )}
+            {vehicle.showDriverPhones &&
+              (driver.phone ? (
+                <a {...callLinkProps(driver.phone)} className="text-primary shrink-0 whitespace-nowrap">
+                  {driver.phone}
+                </a>
+              ) : (
+                <span>—</span>
+              ))}
           </div>
         ))}
       </div>
@@ -374,10 +393,16 @@ export function HomePage() {
       if (!signal?.aborted) console.error('[api] active-vehicle-find failed', err);
       return undefined;
     });
-    Promise.all([getVehicleList({ signal }), active])
-      .then(([list, activeVehicle]) => {
+    // Without the current user, driver phones stay hidden; the list still loads.
+    const me = getMe().catch(err => {
+      console.error('[api] me failed', err);
+      return null;
+    });
+    Promise.all([getVehicleList({ signal }), active, me])
+      .then(([list, activeVehicle, currentUser]) => {
         if (signal?.aborted) return;
-        setVehicles(list.map(toCardVehicle));
+        const myPersonId = currentUser?.person?.uid ?? null;
+        setVehicles(list.map(v => toCardVehicle(v, myPersonId)));
         setLoaded(true);
         if (activeVehicle !== undefined) setActiveVehicleId(activeVehicle?.vehicleId ?? null);
       })
