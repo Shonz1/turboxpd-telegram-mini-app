@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { UpdateInfoModal, type VehicleInfo } from '@/components/UpdateInfoModal';
+import { callLinkProps } from '@/telegram/callLink';
 import {
   findActiveVehicle,
   getVehicleList,
@@ -266,7 +267,7 @@ function VehicleCard({
               <span className="truncate">{driver.name}</span>
             </span>
             {driver.phone ? (
-              <a href={`tel:${driver.phone.replace(/[^\d+]/g, '')}`} className="text-primary shrink-0 whitespace-nowrap">
+              <a {...callLinkProps(driver.phone)} className="text-primary shrink-0 whitespace-nowrap">
                 {driver.phone}
               </a>
             ) : (
