@@ -14,6 +14,7 @@ const uk = {
     coiEnds: 'Страховка до',
     location: 'Місцезнаходження',
     availableFrom: 'Доступно з',
+    driver: 'Водій',
     quickActions: 'Швидкі дії',
     renewRegistration: 'Поновити реєстрацію',
     renewCoi: 'Поновити страховку',

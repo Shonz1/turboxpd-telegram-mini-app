@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { initData, useSignal } from '@telegram-apps/sdk-react';
 import { useTranslation } from 'react-i18next';
-import { Car, CheckCircle2, Circle, Info, MapPin, CalendarClock, Pencil, PencilOff, Search, StopCircle, PlayCircle, X, Check, Loader2, RefreshCw } from 'lucide-react';
+import { Car, CheckCircle2, Circle, Info, MapPin, CalendarClock, Pencil, PencilOff, Search, StopCircle, PlayCircle, X, Check, Loader2, RefreshCw, Phone } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,8 +15,17 @@ import {
   startVehicleService,
   trackVehicle,
   stopVehicleService,
+  hasContactRole,
+  VehicleContactRole,
   type Vehicle as ApiVehicle,
 } from '@/lib/vehicles';
+
+interface Driver {
+  /** Contact `uid`. */
+  id: string;
+  name: string;
+  phone: string | null;
+}
 
 interface Vehicle {
   /** Backend `uid`. */
@@ -32,6 +41,8 @@ interface Vehicle {
   location?: string;
   /** Backend `onRouteTill` (ISO date-time); the Track modal can change it locally. */
   availableAt?: string;
+  /** Contacts with the driver role, main contact first. */
+  drivers: Driver[];
 }
 
 /** "2026-05-21T00:00:00.000Z" → "2026-05-21". */
@@ -50,6 +61,10 @@ function toCardVehicle(v: ApiVehicle): Vehicle {
     serviceStatus: v.isInService,
     location: v.location?.formattedAddress || undefined,
     availableAt: v.onRouteTill ?? undefined,
+    drivers: (v.contacts ?? [])
+      .filter(c => hasContactRole(c, VehicleContactRole.Driver))
+      .sort((a, b) => Number(b.isMain) - Number(a.isMain))
+      .map(c => ({ id: c.uid, name: c.person.name, phone: c.person.phone })),
   };
 }
 
@@ -243,6 +258,22 @@ function VehicleCard({
             </span>
           </div>
         )}
+
+        {vehicle.drivers.map(driver => (
+          <div key={driver.id} className="flex justify-between gap-2">
+            <span className="flex items-center gap-1 min-w-0" title={t('home.driver')}>
+              <Phone className="size-3 shrink-0" />
+              <span className="truncate">{driver.name}</span>
+            </span>
+            {driver.phone ? (
+              <a href={`tel:${driver.phone.replace(/[^\d+]/g, '')}`} className="text-primary shrink-0 whitespace-nowrap">
+                {driver.phone}
+              </a>
+            ) : (
+              <span>—</span>
+            )}
+          </div>
+        ))}
       </div>
 
       <div className="pl-6 pt-2" onClick={e => e.stopPropagation()}>

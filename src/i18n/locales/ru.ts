@@ -14,6 +14,7 @@ const ru = {
     coiEnds: 'Страховка до',
     location: 'Местоположение',
     availableFrom: 'Доступно с',
+    driver: 'Водитель',
     quickActions: 'Быстрые действия',
     renewRegistration: 'Продлить регистрацию',
     renewCoi: 'Продлить страховку',
